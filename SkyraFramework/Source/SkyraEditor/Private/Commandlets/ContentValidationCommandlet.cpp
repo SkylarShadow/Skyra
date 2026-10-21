@@ -2,13 +2,17 @@
 
 #include "ContentValidationCommandlet.h"
 
+#include "ChangedFileProvider.h"
+#include "ChangedFileValidation.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DataValidationModule.h"
-#include "Interfaces/IPluginManager.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
 #include "ShaderCompiler.h"
 #include "SourceControlHelpers.h"
 #include "Validation/EditorValidator.h"
@@ -67,11 +71,81 @@ int32 UContentValidationCommandlet::Main(const FString& FullCommandLine)
 	TArray<FString> DeletedPackageNames;
 	TArray<FString> ChangedCode;
 	TArray<FString> ChangedOtherFiles;
+
+	auto GetPerforceWorkspace = [&Params](const bool bPreferCommandLine)
+	{
+		FString Workspace;
+		const FString* P4Client = Params.Find(TEXT("P4Client"));
+		if (bPreferCommandLine && P4Client && !P4Client->IsEmpty())
+		{
+			Workspace = *P4Client;
+		}
+
+		if (Workspace.IsEmpty())
+		{
+			const FString& SourceControlSettingsIni = SourceControlHelpers::GetSettingsIni();
+			GConfig->GetString(
+				TEXT("PerforceSourceControl.PerforceSourceControlSettings"),
+				TEXT("Workspace"),
+				Workspace,
+				SourceControlSettingsIni);
+		}
+
+		if (!bPreferCommandLine && Workspace.IsEmpty() && P4Client && !P4Client->IsEmpty())
+		{
+			Workspace = *P4Client;
+		}
+		return Workspace;
+	};
+
+	auto CollectChangedFiles = [
+		&AssetRegistry,
+		&ChangedPackageNames,
+		&DeletedPackageNames,
+		&ChangedCode,
+		&ChangedOtherFiles](
+			const FString& ProviderName,
+			const FSkyraChangedFileProviderOptions& ProviderOptions)
+	{
+		TUniquePtr<ISkyraChangedFileProvider> Provider = CreateSkyraChangedFileProvider(ProviderName);
+		if (!Provider)
+		{
+			UE_LOG(LogSkyraContentValidation, Error, TEXT("Unsupported source control provider '%s'."), *ProviderName);
+			return false;
+		}
+
+		TArray<FSkyraChangedFile> ChangedFiles;
+		FString Error;
+		if (!Provider->CollectChangedFiles(ProviderOptions, ChangedFiles, Error))
+		{
+			UE_LOG(LogSkyraContentValidation, Error, TEXT("%s change collection failed: %s"), Provider->GetName(), *Error);
+			return false;
+		}
+
+		AppendSkyraChangedFilesForValidation(
+			AssetRegistry,
+			ChangedFiles,
+			ChangedPackageNames,
+			DeletedPackageNames,
+			ChangedCode,
+			ChangedOtherFiles);
+		UE_LOG(LogSkyraContentValidation, Display, TEXT("Collected %d changed files from %s."), ChangedFiles.Num(), Provider->GetName());
+		return true;
+	};
+
+	const FString WorkingDirectory = Params.Contains(TEXT("SCMRoot"))
+		? FPaths::ConvertRelativePathToFull(Params.FindRef(TEXT("SCMRoot")))
+		: FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	bool bUsedLegacyPerforceArguments = false;
+
 	FString* P4FilterString = Params.Find(TEXT("P4Filter"));
 	if (P4FilterString && !P4FilterString->IsEmpty())
 	{
-		FString P4CmdString = TEXT("files ") + *P4FilterString;
-		if (!GetAllChangedFiles(AssetRegistry, P4CmdString, ChangedPackageNames, DeletedPackageNames, ChangedCode, ChangedOtherFiles))
+		bUsedLegacyPerforceArguments = true;
+		FSkyraChangedFileProviderOptions ProviderOptions;
+		ProviderOptions.PerforceCommand = TEXT("files ") + *P4FilterString;
+		ProviderOptions.PerforceWorkspace = GetPerforceWorkspace(false);
+		if (!CollectChangedFiles(TEXT("Perforce"), ProviderOptions))
 		{
 			UE_LOG(LogSkyraContentValidation, Display, TEXT("ContentValidation returning 1. Failed to get changed files."));
 			ReturnVal = 1;
@@ -81,8 +155,11 @@ int32 UContentValidationCommandlet::Main(const FString& FullCommandLine)
 	FString* P4ChangelistString = Params.Find(TEXT("P4Changelist"));
 	if (P4ChangelistString && !P4ChangelistString->IsEmpty())
 	{
-		FString P4CmdString = TEXT("opened -c ") + *P4ChangelistString;
-		if (!GetAllChangedFiles(AssetRegistry, P4CmdString, ChangedPackageNames, DeletedPackageNames, ChangedCode, ChangedOtherFiles))
+		bUsedLegacyPerforceArguments = true;
+		FSkyraChangedFileProviderOptions ProviderOptions;
+		ProviderOptions.PerforceCommand = TEXT("opened -c ") + *P4ChangelistString;
+		ProviderOptions.PerforceWorkspace = GetPerforceWorkspace(false);
+		if (!CollectChangedFiles(TEXT("Perforce"), ProviderOptions))
 		{
 			UE_LOG(LogSkyraContentValidation, Display, TEXT("ContentValidation returning 1. Failed to get changed files."));
 			ReturnVal = 1;
@@ -92,25 +169,16 @@ int32 UContentValidationCommandlet::Main(const FString& FullCommandLine)
 	bool bP4Opened = Switches.Contains(TEXT("P4Opened"));
 	if (bP4Opened)
 	{
+		bUsedLegacyPerforceArguments = true;
 		check(GConfig);
-
-		FString Workspace;
-		FString* P4ClientString = Params.Find(TEXT("P4Client"));
-
-		if (P4ClientString && !P4ClientString->IsEmpty())
-		{
-			Workspace = *P4ClientString;
-		}
-		else
-		{
-			const FString& SSCIniFile = SourceControlHelpers::GetSettingsIni();
-			GConfig->GetString(TEXT("PerforceSourceControl.PerforceSourceControlSettings"), TEXT("Workspace"), Workspace, SSCIniFile);
-		}
+		const FString Workspace = GetPerforceWorkspace(true);
 
 		if (!Workspace.IsEmpty())
 		{
-			FString P4CmdString = FString::Printf(TEXT("-c%s opened"), *Workspace);
-			if (!GetAllChangedFiles(AssetRegistry, P4CmdString, ChangedPackageNames, DeletedPackageNames, ChangedCode, ChangedOtherFiles))
+			FSkyraChangedFileProviderOptions ProviderOptions;
+			ProviderOptions.PerforceCommand = FString::Printf(TEXT("-c%s opened"), *Workspace);
+			ProviderOptions.PerforceWorkspace = Workspace;
+			if (!CollectChangedFiles(TEXT("Perforce"), ProviderOptions))
 			{
 				UE_LOG(LogSkyraContentValidation, Display, TEXT("ContentValidation returning 1. Failed to get changed files."));
 				ReturnVal = 1;
@@ -124,6 +192,85 @@ int32 UContentValidationCommandlet::Main(const FString& FullCommandLine)
 		}
 	}
 
+	FString SourceControlName = Params.FindRef(TEXT("SCM"));
+	if (!SourceControlName.IsEmpty())
+	{
+		if (bUsedLegacyPerforceArguments)
+		{
+			if (!SourceControlName.Equals(TEXT("Perforce"), ESearchCase::IgnoreCase) &&
+				!SourceControlName.Equals(TEXT("P4"), ESearchCase::IgnoreCase) &&
+				!SourceControlName.Equals(TEXT("Auto"), ESearchCase::IgnoreCase))
+			{
+				UE_LOG(LogSkyraContentValidation, Error,
+					TEXT("-SCM=%s cannot be combined with legacy P4 change-selection arguments."), *SourceControlName);
+				ReturnVal = 1;
+			}
+		}
+		else
+		{
+			if (SourceControlName.Equals(TEXT("Auto"), ESearchCase::IgnoreCase))
+			{
+				if (ISourceControlModule::Get().IsEnabled())
+				{
+					const FString ActiveProviderName = ISourceControlModule::Get().GetProvider().GetName().ToString();
+					if (CreateSkyraChangedFileProvider(ActiveProviderName))
+					{
+						SourceControlName = ActiveProviderName;
+					}
+				}
+
+				if (SourceControlName.Equals(TEXT("Auto"), ESearchCase::IgnoreCase))
+				{
+					SourceControlName = DetectSkyraSourceControl(WorkingDirectory);
+				}
+				if (SourceControlName.IsEmpty())
+				{
+					UE_LOG(LogSkyraContentValidation, Error,
+						TEXT("-SCM=Auto could not detect Git or SVN in '%s'."), *WorkingDirectory);
+					ReturnVal = 1;
+				}
+			}
+
+			if (!SourceControlName.IsEmpty())
+			{
+				FSkyraChangedFileProviderOptions ProviderOptions;
+				ProviderOptions.WorkingDirectory = WorkingDirectory;
+				ProviderOptions.BaseRevision = Params.FindRef(TEXT("Base"));
+				const bool bIsSvn = SourceControlName.Equals(TEXT("Svn"), ESearchCase::IgnoreCase) ||
+					SourceControlName.Equals(TEXT("Subversion"), ESearchCase::IgnoreCase);
+				if (bIsSvn && Params.Contains(TEXT("BaseRevision")))
+				{
+					ProviderOptions.BaseRevision = Params.FindRef(TEXT("BaseRevision"));
+				}
+
+				if (SourceControlName.Equals(TEXT("Perforce"), ESearchCase::IgnoreCase) ||
+					SourceControlName.Equals(TEXT("P4"), ESearchCase::IgnoreCase))
+				{
+					ProviderOptions.PerforceWorkspace = GetPerforceWorkspace(true);
+					if (ProviderOptions.PerforceWorkspace.IsEmpty())
+					{
+						UE_LOG(LogSkyraContentValidation, Error, TEXT("P4 workspace was not found when using -SCM=Perforce."));
+						ReturnVal = 1;
+					}
+					else
+					{
+						ProviderOptions.PerforceCommand = FString::Printf(
+							TEXT("-c%s opened"), *ProviderOptions.PerforceWorkspace);
+					}
+				}
+
+				const bool bIsPerforce = SourceControlName.Equals(TEXT("Perforce"), ESearchCase::IgnoreCase) ||
+					SourceControlName.Equals(TEXT("P4"), ESearchCase::IgnoreCase);
+				if (!bIsPerforce || !ProviderOptions.PerforceCommand.IsEmpty())
+				{
+					if (!CollectChangedFiles(SourceControlName, ProviderOptions))
+					{
+						ReturnVal = 1;
+					}
+				}
+			}
+		}
+	}
 	int32 MaxPackagesToLoad = 2000;
 
 	FString* InPathString = Params.Find(TEXT("InPath"));
@@ -161,7 +308,15 @@ int32 UContentValidationCommandlet::Main(const FString& FullCommandLine)
 	}
 
 	TArray<FString> AllWarningsAndErrors;
-	UEditorValidator::ValidatePackages(ChangedPackageNames, DeletedPackageNames, MaxPackagesToLoad, AllWarningsAndErrors, EDataValidationUsecase::Commandlet);
+	if (!UEditorValidator::ValidatePackages(
+		ChangedPackageNames,
+		DeletedPackageNames,
+		MaxPackagesToLoad,
+		AllWarningsAndErrors,
+		EDataValidationUsecase::Commandlet))
+	{
+		ReturnVal = 1;
+	}
 
 	if (!UEditorValidator::ValidateProjectSettings())
 	{
@@ -169,128 +324,6 @@ int32 UContentValidationCommandlet::Main(const FString& FullCommandLine)
 	}
 
 	return ReturnVal;
-}
-
-bool UContentValidationCommandlet::GetAllChangedFiles(IAssetRegistry& AssetRegistry, const FString& P4CmdString, TArray<FString>& OutChangedPackageNames, TArray<FString>& DeletedPackageNames, TArray<FString>& OutChangedCode, TArray<FString>& OutChangedOtherFiles) const
-{
-	TArray<FString> Results;
-	int32 ReturnCode = 0;
-	if (LaunchP4(P4CmdString, Results, ReturnCode))
-	{
-		if (ReturnCode == 0)
-		{
-			for (const FString& Result : Results)
-			{
-				FString DepotPathName;
-				FString ExtraInfoAfterPound;
-				if (Result.Split(TEXT("#"), &DepotPathName, &ExtraInfoAfterPound))
-				{
-					if (DepotPathName.EndsWith(TEXT(".uasset")) || DepotPathName.EndsWith(TEXT(".umap")))
-					{
-						FString FullPackageName;
-						{
-							// Check for /Game/ assets
-							FString PostContentPath;
-							if (DepotPathName.Split(TEXT("SkyraGame/Content/"), nullptr, &PostContentPath)) //@TODO: RENAME: Potential issue when modules are renamed
-							{
-								if (!PostContentPath.IsEmpty())
-								{
-									const FString PostContentPathWithoutExtension = FPaths::GetBaseFilename(PostContentPath, false);
-									FString PackageNameToTest = TEXT("/Game/") + PostContentPathWithoutExtension;
-									if (!UEditorValidator::IsInUncookedFolder(PackageNameToTest))
-									{
-										FullPackageName = PackageNameToTest;
-									}
-								}
-							}
-						}
-						
-						if (FullPackageName.IsEmpty())
-						{
-							// Check for plugin assets
-							FString PostPluginsPath;
-							if (DepotPathName.Split(TEXT("SkyraGame/Plugins/"), nullptr, &PostPluginsPath))
-							{
-								const int32 ContentFolderIdx = PostPluginsPath.Find(TEXT("/Content/"));
-								if (ContentFolderIdx != INDEX_NONE)
-								{
-									int32 PluginFolderIdx = PostPluginsPath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromEnd, ContentFolderIdx - 1);
-									if (PluginFolderIdx == INDEX_NONE)
-									{
-										// No leading /. Directly in the /Plugins/ folder
-										PluginFolderIdx = 0;
-									}
-									else
-									{
-										// Skip the leading /. A subfolder in the /Plugins/ folder
-										PluginFolderIdx++;
-									}
-									
-									const int32 PostContentFolderIdx = ContentFolderIdx + FCString::Strlen(TEXT("/Content/"));
-									const FString PostContentPath = PostPluginsPath.RightChop(PostContentFolderIdx);
-									const FString PluginName = PostPluginsPath.Mid(PluginFolderIdx, ContentFolderIdx - PluginFolderIdx);
-									if (!PostContentPath.IsEmpty() && !PluginName.IsEmpty())
-									{
-										TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
-										if (Plugin.IsValid() && Plugin->IsEnabled())
-										{
-											const FString PostContentPathWithoutExtension = FPaths::GetBaseFilename(PostContentPath, false);
-											FullPackageName = FString::Printf(TEXT("/%s/%s"), *PluginName, *PostContentPathWithoutExtension);
-										}
-									}
-								}
-							}
-						}
-
-						if (!FullPackageName.IsEmpty())
-						{
-							if (ExtraInfoAfterPound.Contains(TEXT("delete")))
-							{
-								DeletedPackageNames.AddUnique(FullPackageName);
-							}
-							else
-							{
-								OutChangedPackageNames.AddUnique(FullPackageName);
-							}
-						}
-					}
-					else
-					{
-						FString PostSkyraGamePath;
-						if (DepotPathName.Split(TEXT("/SkyraGame/"), nullptr, &PostSkyraGamePath))
-						{
-							if (DepotPathName.EndsWith(TEXT(".cpp")))
-							{
-								OutChangedCode.Add(PostSkyraGamePath);
-							}
-							else if (DepotPathName.EndsWith(TEXT(".h")))
-							{
-								OutChangedCode.Add(PostSkyraGamePath);
-
-								FString ChangedHeaderLocalFilename = GetLocalPathFromDepotPath(DepotPathName);
-								if (!ChangedHeaderLocalFilename.IsEmpty())
-								{
-									UEditorValidator::GetChangedAssetsForCode(AssetRegistry, ChangedHeaderLocalFilename, OutChangedPackageNames);
-								}
-							}
-							else
-							{
-								OutChangedOtherFiles.Add(PostSkyraGamePath);
-							}
-						}
-					}
-				}
-			}
-
-			return true;
-		}
-		else
-		{
-			UE_LOG(LogSkyraContentValidation, Error, TEXT("p4 returned non-zero return code %d"), ReturnCode);
-		}
-	}
-
-	return false;
 }
 
 void UContentValidationCommandlet::GetAllPackagesInPath(IAssetRegistry& AssetRegistry, const FString& InPathString, TArray<FString>& OutPackageNames) const
@@ -350,80 +383,5 @@ void UContentValidationCommandlet::GetAllPackagesOfType(const FString& OfTypeStr
 			OutPackageNames.Add(AssetData.PackageName.ToString());
 		}
 	}
-}
-
-bool UContentValidationCommandlet::LaunchP4(const FString& Args, TArray<FString>& Output, int32& OutReturnCode) const
-{
-	void* PipeRead = nullptr;
-	void* PipeWrite = nullptr;
-
-	verify(FPlatformProcess::CreatePipe(PipeRead, PipeWrite));
-
-	bool bInvoked = false;
-	OutReturnCode = -1;
-	FString StringOutput;
-	FProcHandle ProcHandle = FPlatformProcess::CreateProc(TEXT("p4.exe"), *Args, false, true, true, nullptr, 0, nullptr, PipeWrite);
-	if (ProcHandle.IsValid())
-	{
-		while (FPlatformProcess::IsProcRunning(ProcHandle))
-		{
-			StringOutput += FPlatformProcess::ReadPipe(PipeRead);
-			FPlatformProcess::Sleep(0.1f);
-		}
-
-		StringOutput += FPlatformProcess::ReadPipe(PipeRead);
-		FPlatformProcess::GetProcReturnCode(ProcHandle, &OutReturnCode);
-		bInvoked = true;
-	}
-	else
-	{
-		UE_LOG(LogSkyraContentValidation, Error, TEXT("Failed to launch p4."));
-	}
-
-	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);
-
-	StringOutput.ParseIntoArrayLines(Output);
-
-	return bInvoked;
-}
-
-FString UContentValidationCommandlet::GetLocalPathFromDepotPath(const FString& DepotPathName) const
-{
-	FString ReturnString;
-
-	const FString& SSCIniFile = SourceControlHelpers::GetSettingsIni();
-	FString Workspace;
-	GConfig->GetString(TEXT("PerforceSourceControl.PerforceSourceControlSettings"), TEXT("Workspace"), Workspace, SSCIniFile);
-
-	if (Workspace.IsEmpty())
-	{
-		FString ParameterValue;
-		if (FParse::Value(FCommandLine::Get(), TEXT("P4Client="), ParameterValue))
-		{
-			Workspace = ParameterValue;
-		}
-	}
-
-	if (!Workspace.IsEmpty())
-	{
-		TArray<FString> WhereResults;
-		int32 ReturnCode = 0;
-		FString P4WhereCommand = FString::Printf(TEXT("-ztag -c%s where %s"), *Workspace, *DepotPathName);
-		if (LaunchP4(P4WhereCommand, WhereResults, ReturnCode))
-		{
-			if (WhereResults.Num() >= 2)
-			{
-				ReturnString = WhereResults[2];
-				ReturnString.RemoveFromStart(TEXT("... path "));
-				FPaths::NormalizeFilename(ReturnString);
-			}
-			else
-			{
-				UE_LOG(LogSkyraContentValidation, Warning, TEXT("GetAllChangedFiles failed to run p4 'where'. WhereResults[0] = '%s'. Not adding any validation for %s"), WhereResults.Num() > 0 ? *WhereResults[0] : TEXT("Invalid"), *DepotPathName);
-			}
-		}
-	}
-
-	return ReturnString;
 }
 

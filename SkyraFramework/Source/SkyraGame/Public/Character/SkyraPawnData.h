@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "Templates/SubclassOf.h"
 
 #include "SkyraPawnData.generated.h"
 
@@ -11,6 +12,7 @@ class USkyraAbilitySet;
 class USkyraAbilityTagRelationshipMapping;
 class USkyraCameraMode;
 class USkyraInputConfig;
+class USkyraPawnDataFragment;
 class UObject;
 
 
@@ -49,4 +51,17 @@ public:
 	// Default camera mode used by player controlled pawns.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Skyra|Camera")
 	TSubclassOf<USkyraCameraMode> DefaultCameraMode;
+
+	// Optional data-only modules that extend this pawn definition.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Instanced, Category = "Skyra|Pawn")
+	TArray<TObjectPtr<USkyraPawnDataFragment>> Fragments;
+
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Skyra|Pawn", meta = (DeterminesOutputType = "FragmentClass"))
+	const USkyraPawnDataFragment* FindFragmentByClass(TSubclassOf<USkyraPawnDataFragment> FragmentClass) const;
+
+	template <typename ResultClass>
+	const ResultClass* FindFragmentByClass() const
+	{
+		return Cast<ResultClass>(FindFragmentByClass(ResultClass::StaticClass()));
+	}
 };

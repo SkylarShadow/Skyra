@@ -71,11 +71,14 @@ void UEditorValidator::ValidateCheckedOutContent(bool bInteractive, const EDataV
 		UpdateStatusOperation->SetGetOpenedOnly(true);
 		SourceControlProvider.Execute(UpdateStatusOperation, EConcurrency::Synchronous);
 
-		TArray<FSourceControlStateRef> CheckedOutFiles = SourceControlProvider.GetCachedStateByPredicate(
-			[](const FSourceControlStateRef& State) { return State->IsCheckedOut() || State->IsAdded() || State->IsDeleted(); }
+		TArray<FSourceControlStateRef> ChangedFiles = SourceControlProvider.GetCachedStateByPredicate(
+			[](const FSourceControlStateRef& State)
+			{
+				return State->IsCheckedOut() || State->IsModified() || State->IsAdded() || State->IsDeleted();
+			}
 		);
 
-		for (const FSourceControlStateRef& FileState : CheckedOutFiles)
+		for (const FSourceControlStateRef& FileState : ChangedFiles)
 		{
 			FString Filename = FileState->GetFilename();
 			if (FPackageName::IsPackageFilename(Filename))
@@ -218,14 +221,14 @@ bool UEditorValidator::ValidatePackages(const TArray<FString>& ExistingPackageNa
 							ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 							FString PackageFilename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 							TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> FileState = SourceControlProvider.GetState(PackageFilename, EStateCacheUsage::ForceUpdate);
-							if (FileState->IsAdded())
+							if (FileState.IsValid() && FileState->IsAdded())
 							{
-								WarningMessage = FString::Printf(TEXT("Package '%s' is missing from disk. It is marked for add in perforce but missing from your hard drive."), *PackageName);
+								WarningMessage = FString::Printf(TEXT("Package '%s' is missing from disk. It is marked for add in source control but missing from your hard drive."), *PackageName);
 							}
 
-							if (FileState->IsCheckedOut())
+							if (FileState.IsValid() && FileState->IsCheckedOut())
 							{
-								WarningMessage = FString::Printf(TEXT("Package '%s' is missing from disk. It is checked out in perforce but missing from your hard drive."), *PackageName);
+								WarningMessage = FString::Printf(TEXT("Package '%s' is missing from disk. It is checked out in source control but missing from your hard drive."), *PackageName);
 							}
 						}
 

@@ -16,6 +16,8 @@ class UContentValidationCommandlet : public UCommandlet
 
 public:
 	// Begin UCommandlet Interface
+	// Source control: -SCM=Auto|Perforce|Git|Svn, -SCMRoot=..., -Base=..., -BaseRevision=...
+	// Legacy Perforce selectors remain supported: -P4Filter, -P4Changelist, -P4Opened, -P4Client.
 	virtual int32 Main(const FString& Params) override;
 	// End UCommandlet Interface
 
@@ -27,9 +29,6 @@ private:
 
 private:
 	/** Helper functions */
-	bool GetAllChangedFiles(IAssetRegistry& AssetRegistry, const FString& P4CmdString, TArray<FString>& OutChangedPackageNames, TArray<FString>& DeletedPackageNames, TArray<FString>& OutChangedCode, TArray<FString>& OutChangedOtherFiles) const;
 	void GetAllPackagesInPath(IAssetRegistry& AssetRegistry, const FString& InPathString, TArray<FString>& OutPackageNames) const;
 	void GetAllPackagesOfType(const FString& OfTypeString, TArray<FString>& OutPackageNames) const;
-	bool LaunchP4(const FString& Args, TArray<FString>& Output, int32& OutReturnCode) const;
-	FString GetLocalPathFromDepotPath(const FString& DepotPathName) const;
 };
