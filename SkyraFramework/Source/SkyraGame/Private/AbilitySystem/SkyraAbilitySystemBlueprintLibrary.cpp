@@ -2,7 +2,7 @@
 
 #include "AbilitySystem/SkyraAbilitySystemBlueprintLibrary.h"
 
-#include "AbilitySystem/SkyraAbilitySystemComponent.h"
+#include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "SkyraGameplayTags.h"
 #include "System/SkyraAssetManager.h"
@@ -12,12 +12,12 @@
 
 namespace SkyraAbilitySystemBlueprintLibrary
 {
-	static USkyraAbilitySystemComponent* GetSkyraAbilitySystemComponentFromActor(AActor* Actor)
+	static UAbilitySystemComponent* GetAbilitySystemComponentFromActor(AActor* Actor)
 	{
-		return Actor ? Cast<USkyraAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor)) : nullptr;
+		return Actor ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Actor) : nullptr;
 	}
 
-	static FGameplayEffectSpecHandle MakeSetByCallerEffectSpec(USkyraAbilitySystemComponent* SourceASC, const TSoftClassPtr<UGameplayEffect>& GameplayEffectClass, const FGameplayTag& SetByCallerTag, float Magnitude, float Level)
+	static FGameplayEffectSpecHandle MakeSetByCallerEffectSpec(UAbilitySystemComponent* SourceASC, const TSoftClassPtr<UGameplayEffect>& GameplayEffectClass, const FGameplayTag& SetByCallerTag, float Magnitude, float Level)
 	{
 		if (!SourceASC || Magnitude <= 0.0f || Level <= 0.0f || !SetByCallerTag.IsValid())
 		{
@@ -39,7 +39,7 @@ namespace SkyraAbilitySystemBlueprintLibrary
 		return SpecHandle;
 	}
 
-	static FGameplayEffectSpecHandle GetOrMakeSetByCallerEffectSpec(USkyraAbilitySystemComponent* SourceASC, FGameplayEffectSpecHandle OptionalSpecHandle, const TSoftClassPtr<UGameplayEffect>& GameplayEffectClass, const FGameplayTag& SetByCallerTag, float Magnitude)
+	static FGameplayEffectSpecHandle GetOrMakeSetByCallerEffectSpec(UAbilitySystemComponent* SourceASC, FGameplayEffectSpecHandle OptionalSpecHandle, const TSoftClassPtr<UGameplayEffect>& GameplayEffectClass, const FGameplayTag& SetByCallerTag, float Magnitude)
 	{
 		FGameplayEffectSpecHandle SpecHandle = OptionalSpecHandle.IsValid()
 			? OptionalSpecHandle
@@ -56,10 +56,10 @@ namespace SkyraAbilitySystemBlueprintLibrary
 
 bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToActor(AActor* TargetActor, float DamageAmount)
 {
-	return ApplySetByCallerDamageEffectToSelf(SkyraAbilitySystemBlueprintLibrary::GetSkyraAbilitySystemComponentFromActor(TargetActor), DamageAmount, FGameplayEffectSpecHandle());
+	return ApplySetByCallerDamageEffectToSelf(SkyraAbilitySystemBlueprintLibrary::GetAbilitySystemComponentFromActor(TargetActor), DamageAmount, FGameplayEffectSpecHandle());
 }
 
-FGameplayEffectSpecHandle USkyraAbilitySystemBlueprintLibrary::MakeSetByCallerDamageEffectSpec(USkyraAbilitySystemComponent* SourceASC, float DamageAmount, float Level)
+FGameplayEffectSpecHandle USkyraAbilitySystemBlueprintLibrary::MakeSetByCallerDamageEffectSpec(UAbilitySystemComponent* SourceASC, float DamageAmount, float Level)
 {
 	return SkyraAbilitySystemBlueprintLibrary::MakeSetByCallerEffectSpec(
 		SourceASC,
@@ -69,7 +69,7 @@ FGameplayEffectSpecHandle USkyraAbilitySystemBlueprintLibrary::MakeSetByCallerDa
 		Level);
 }
 
-FGameplayEffectSpecHandle USkyraAbilitySystemBlueprintLibrary::MakeSetByCallerHealEffectSpec(USkyraAbilitySystemComponent* SourceASC, float HealAmount, float Level)
+FGameplayEffectSpecHandle USkyraAbilitySystemBlueprintLibrary::MakeSetByCallerHealEffectSpec(UAbilitySystemComponent* SourceASC, float HealAmount, float Level)
 {
 	return SkyraAbilitySystemBlueprintLibrary::MakeSetByCallerEffectSpec(
 		SourceASC,
@@ -79,7 +79,7 @@ FGameplayEffectSpecHandle USkyraAbilitySystemBlueprintLibrary::MakeSetByCallerHe
 		Level);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToSelf(USkyraAbilitySystemComponent* ASC, const FGameplayEffectSpecHandle& SpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToSelf(UAbilitySystemComponent* ASC, const FGameplayEffectSpecHandle& SpecHandle)
 {
 	if (!ASC || !SpecHandle.IsValid())
 	{
@@ -89,7 +89,7 @@ bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToSelf(USkyraAb
 	return ASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get()).IsValid();
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToTargetASC(USkyraAbilitySystemComponent* SourceASC, USkyraAbilitySystemComponent* TargetASC, const FGameplayEffectSpecHandle& SpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToTargetASC(UAbilitySystemComponent* SourceASC, UAbilitySystemComponent* TargetASC, const FGameplayEffectSpecHandle& SpecHandle)
 {
 	if (!SourceASC || !TargetASC || !SpecHandle.IsValid())
 	{
@@ -99,12 +99,12 @@ bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToTargetASC(USk
 	return SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data.Get(), TargetASC).IsValid();
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToTargetActor(USkyraAbilitySystemComponent* SourceASC, AActor* TargetActor, const FGameplayEffectSpecHandle& SpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplyGameplayEffectSpecToTargetActor(UAbilitySystemComponent* SourceASC, AActor* TargetActor, const FGameplayEffectSpecHandle& SpecHandle)
 {
-	return ApplyGameplayEffectSpecToTargetASC(SourceASC, SkyraAbilitySystemBlueprintLibrary::GetSkyraAbilitySystemComponentFromActor(TargetActor), SpecHandle);
+	return ApplyGameplayEffectSpecToTargetASC(SourceASC, SkyraAbilitySystemBlueprintLibrary::GetAbilitySystemComponentFromActor(TargetActor), SpecHandle);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToSelf(USkyraAbilitySystemComponent* ASC, float DamageAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToSelf(UAbilitySystemComponent* ASC, float DamageAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
 {
 	const FGameplayEffectSpecHandle SpecHandle = SkyraAbilitySystemBlueprintLibrary::GetOrMakeSetByCallerEffectSpec(
 		ASC,
@@ -116,12 +116,12 @@ bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToSelf(USk
 	return ApplyGameplayEffectSpecToSelf(ASC, SpecHandle);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToSelf(USkyraAbilitySystemComponent* ASC, float DamageAmount)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToSelf(UAbilitySystemComponent* ASC, float DamageAmount)
 {
 	return ApplySetByCallerDamageEffectToSelf(ASC, DamageAmount, FGameplayEffectSpecHandle());
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToSelf(USkyraAbilitySystemComponent* ASC, float HealAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToSelf(UAbilitySystemComponent* ASC, float HealAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
 {
 	const FGameplayEffectSpecHandle SpecHandle = SkyraAbilitySystemBlueprintLibrary::GetOrMakeSetByCallerEffectSpec(
 		ASC,
@@ -133,12 +133,12 @@ bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToSelf(USkyr
 	return ApplyGameplayEffectSpecToSelf(ASC, SpecHandle);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToSelf(USkyraAbilitySystemComponent* ASC, float HealAmount)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToSelf(UAbilitySystemComponent* ASC, float HealAmount)
 {
 	return ApplySetByCallerHealEffectToSelf(ASC, HealAmount, FGameplayEffectSpecHandle());
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetASC(USkyraAbilitySystemComponent* SourceASC, USkyraAbilitySystemComponent* TargetASC, float DamageAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetASC(UAbilitySystemComponent* SourceASC, UAbilitySystemComponent* TargetASC, float DamageAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
 {
 	const FGameplayEffectSpecHandle SpecHandle = SkyraAbilitySystemBlueprintLibrary::GetOrMakeSetByCallerEffectSpec(
 		SourceASC,
@@ -150,26 +150,26 @@ bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetAS
 	return ApplyGameplayEffectSpecToTargetASC(SourceASC, TargetASC, SpecHandle);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetASC(USkyraAbilitySystemComponent* SourceASC, USkyraAbilitySystemComponent* TargetASC, float DamageAmount)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetASC(UAbilitySystemComponent* SourceASC, UAbilitySystemComponent* TargetASC, float DamageAmount)
 {
 	return ApplySetByCallerDamageEffectToTargetASC(SourceASC, TargetASC, DamageAmount, FGameplayEffectSpecHandle());
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetActor(USkyraAbilitySystemComponent* SourceASC, AActor* TargetActor, float DamageAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetActor(UAbilitySystemComponent* SourceASC, AActor* TargetActor, float DamageAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
 {
 	return ApplySetByCallerDamageEffectToTargetASC(
 		SourceASC,
-		SkyraAbilitySystemBlueprintLibrary::GetSkyraAbilitySystemComponentFromActor(TargetActor),
+		SkyraAbilitySystemBlueprintLibrary::GetAbilitySystemComponentFromActor(TargetActor),
 		DamageAmount,
 		OptionalSpecHandle);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetActor(USkyraAbilitySystemComponent* SourceASC, AActor* TargetActor, float DamageAmount)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerDamageEffectToTargetActor(UAbilitySystemComponent* SourceASC, AActor* TargetActor, float DamageAmount)
 {
 	return ApplySetByCallerDamageEffectToTargetActor(SourceASC, TargetActor, DamageAmount, FGameplayEffectSpecHandle());
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetASC(USkyraAbilitySystemComponent* SourceASC, USkyraAbilitySystemComponent* TargetASC, float HealAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetASC(UAbilitySystemComponent* SourceASC, UAbilitySystemComponent* TargetASC, float HealAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
 {
 	const FGameplayEffectSpecHandle SpecHandle = SkyraAbilitySystemBlueprintLibrary::GetOrMakeSetByCallerEffectSpec(
 		SourceASC,
@@ -181,21 +181,21 @@ bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetASC(
 	return ApplyGameplayEffectSpecToTargetASC(SourceASC, TargetASC, SpecHandle);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetASC(USkyraAbilitySystemComponent* SourceASC, USkyraAbilitySystemComponent* TargetASC, float HealAmount)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetASC(UAbilitySystemComponent* SourceASC, UAbilitySystemComponent* TargetASC, float HealAmount)
 {
 	return ApplySetByCallerHealEffectToTargetASC(SourceASC, TargetASC, HealAmount, FGameplayEffectSpecHandle());
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetActor(USkyraAbilitySystemComponent* SourceASC, AActor* TargetActor, float HealAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetActor(UAbilitySystemComponent* SourceASC, AActor* TargetActor, float HealAmount, const FGameplayEffectSpecHandle& OptionalSpecHandle)
 {
 	return ApplySetByCallerHealEffectToTargetASC(
 		SourceASC,
-		SkyraAbilitySystemBlueprintLibrary::GetSkyraAbilitySystemComponentFromActor(TargetActor),
+		SkyraAbilitySystemBlueprintLibrary::GetAbilitySystemComponentFromActor(TargetActor),
 		HealAmount,
 		OptionalSpecHandle);
 }
 
-bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetActor(USkyraAbilitySystemComponent* SourceASC, AActor* TargetActor, float HealAmount)
+bool USkyraAbilitySystemBlueprintLibrary::ApplySetByCallerHealEffectToTargetActor(UAbilitySystemComponent* SourceASC, AActor* TargetActor, float HealAmount)
 {
 	return ApplySetByCallerHealEffectToTargetActor(SourceASC, TargetActor, HealAmount, FGameplayEffectSpecHandle());
 }
