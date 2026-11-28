@@ -97,7 +97,7 @@ void USkyraAbilitySet::GiveToAbilitySystem(USkyraAbilitySystemComponent* SkyraAS
 		// 发ability
 		FGameplayAbilitySpec AbilitySpec(AbilityCDO, AbilityToGrant.AbilityLevel);
 		AbilitySpec.SourceObject = SourceObject; //Ability来源，例如武器、Buff之类
-		AbilitySpec.DynamicAbilityTags.AddTag(AbilityToGrant.InputTag); //输入Tag
+		AbilitySpec.GetDynamicSpecSourceTags().AddTag(AbilityToGrant.InputTag); //输入Tag
 		
 		//将Ability注册到ASC
 		const FGameplayAbilitySpecHandle AbilitySpecHandle = SkyraASC->GiveAbility(AbilitySpec);

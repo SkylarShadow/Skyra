@@ -28,8 +28,8 @@ private:
 
 	void QueryInteractables();
 
-	float InteractionScanRange = 100;
-	float InteractionScanRate = 0.100;
+	float InteractionScanRange = 100.0f;
+	float InteractionScanRate = 0.100f;
 
 	FTimerHandle QueryTimerHandle;
 

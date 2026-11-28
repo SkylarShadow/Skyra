@@ -23,7 +23,7 @@ USkyraGameSettingRegistry::USkyraGameSettingRegistry()
 
 USkyraGameSettingRegistry* USkyraGameSettingRegistry::Get(USkyraLocalPlayer* InLocalPlayer)
 {
-	USkyraGameSettingRegistry* Registry = FindObject<USkyraGameSettingRegistry>(InLocalPlayer, TEXT("SkyraGameSettingRegistry"), true);
+	USkyraGameSettingRegistry* Registry = FindObject<USkyraGameSettingRegistry>(InLocalPlayer, TEXT("SkyraGameSettingRegistry"), EFindObjectFlags::ExactClass);
 	if (Registry == nullptr)
 	{
 		Registry = NewObject<USkyraGameSettingRegistry>(InLocalPlayer, TEXT("SkyraGameSettingRegistry"));

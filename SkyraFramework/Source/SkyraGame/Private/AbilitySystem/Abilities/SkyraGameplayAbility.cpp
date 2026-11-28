@@ -352,7 +352,7 @@ bool USkyraGameplayAbility::DoesAbilitySatisfyTagRequirements(const UAbilitySyst
 	const FGameplayTag& MissingTag = AbilitySystemGlobals.ActivateFailTagsMissingTag;
 
 	// Check if any of this ability's tags are currently blocked
-	if (AbilitySystemComponent.AreAbilityTagsBlocked(AbilityTags))
+	if (AbilitySystemComponent.AreAbilityTagsBlocked(GetAssetTags()))
 	{
 		bBlocked = true;
 	}
@@ -367,7 +367,7 @@ bool USkyraGameplayAbility::DoesAbilitySatisfyTagRequirements(const UAbilitySyst
 	// Expand our ability tags to add additional required/blocked tags
 	if (SkyraASC)
 	{
-		SkyraASC->GetAdditionalActivationTagRequirements(AbilityTags, AllRequiredTags, AllBlockedTags);
+		SkyraASC->GetAdditionalActivationTagRequirements(GetAssetTags(), AllRequiredTags, AllBlockedTags);
 	}
 
 	// Check to see the required/blocked tags for this ability

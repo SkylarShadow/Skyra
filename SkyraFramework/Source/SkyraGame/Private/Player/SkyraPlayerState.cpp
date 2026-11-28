@@ -42,7 +42,7 @@ ASkyraPlayerState::ASkyraPlayerState(const FObjectInitializer& ObjectInitializer
 	//LevelXPSet = CreateDefaultSubobject<USkyraLevelXpSet>(TEXT("LevelXPSet"));
 	
 	// AbilitySystemComponent needs to be updated at a high frequency.
-	NetUpdateFrequency = 100.0f;
+	SetNetUpdateFrequency(100.0f);
 
 	MyTeamID = FGenericTeamId::NoTeam;
 	MySquadID = INDEX_NONE;
