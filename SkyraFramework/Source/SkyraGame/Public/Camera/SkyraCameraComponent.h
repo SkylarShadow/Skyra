@@ -24,7 +24,7 @@ DECLARE_DELEGATE_RetVal(TSubclassOf<USkyraCameraMode>, FSkyraCameraModeDelegate)
  *
  *	The base camera component class used by this project.
  */
-UCLASS()
+UCLASS(Blueprintable, meta=(BlueprintSpawnableComponent))
 class SKYRAGAME_API USkyraCameraComponent : public UCameraComponent
 {
 	GENERATED_BODY()
